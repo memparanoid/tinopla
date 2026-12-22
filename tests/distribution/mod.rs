@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // See LICENSE-MIT and LICENSE-APACHE in the repository root.
 
-use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
+use crate::support::Outcome;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
