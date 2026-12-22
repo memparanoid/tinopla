@@ -118,6 +118,26 @@ impl Session {
 
 /// A counter group bound to the thread that opened it.
 ///
+/// ```no_run
+/// use std::hint::black_box;
+///
+/// use tinopla::{Pmu, Tolerance};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let mut pmu = Pmu::open(Tolerance::Strict)?;
+///
+/// let mut numbers = [8, 3, 5, 1];
+///
+/// let counts = pmu.measure(|| black_box(&mut numbers).sort_unstable())?;
+///
+/// assert_eq!(numbers, [1, 3, 5, 8]);
+///
+/// println!("{} instructions, {} branches", counts.instructions(), counts.branches());
+///
+/// # Ok(())
+/// # }
+/// ```
+///
 /// ```compile_fail,E0277
 /// fn require_send<T: Send>() {}
 /// require_send::<tinopla::Pmu>();
