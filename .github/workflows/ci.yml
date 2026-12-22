@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      library:
+        value: ${{ jobs.package.outputs.library }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      library: ${{ steps.scope.outputs.library }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check formatting and the coverage launcher
+        run: |
+          cargo fmt --all --check
+          test -x scripts/coverage.sh
+          shellcheck scripts/coverage.sh
+      - name: Check the consumer dependency graph
+        run: |
+          set -euo pipefail
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin; do
+            graph=$(cargo tree --locked --target "$target" --edges normal,build --prefix none)
+            echo "$target"
+            printf '%s\n' "$graph"
+            if grep -q '^proptest ' <<< "$graph"; then
+              echo "::error::proptest reached the consumer on $target"
+              exit 1
+            fi
+            case "$target" in
+              *-linux-*) grep -q '^perf-event2 ' <<< "$graph" ;;
+              *)
+                if grep -q '^perf-event2 ' <<< "$graph"; then
+                  echo "::error::perf-event2 reached the consumer on $target"
+                  exit 1
+                fi
+                ;;
+            esac
+          done
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39
+        with:
+          tool: cargo-nextest
+      - name: Verify the archive and run its distribution tests
+        run: |
+          set -euo pipefail
+          cargo package --locked
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "tinopla") | .version')
+          cargo nextest run --locked --manifest-path "target/package/tinopla-$version/Cargo.toml" --test lib --no-tests fail -E 'test(distribution::)'
+      - name: Identify the documentation-only preview
+        id: scope
+        run: |
+          set -euo pipefail
+          if git grep -qE '^[[:space:]]*[^[:space:]/#]' -- 'src/*.rs'; then
+            echo 'library=true' >> "$GITHUB_OUTPUT"
+          elif [[ $? == 1 ]]; then
+            echo 'library=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::No library implementation yet. Coverage is unavailable and publication is disabled.'
+          else
+            exit 1
+          fi
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39
+        with:
+          tool: cargo-nextest
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo nextest run --locked
+      - run: cargo nextest run --locked --release
+      - run: cargo test --locked --doc
+
+  musl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup target add ${{ matrix.target }}
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --locked --target ${{ matrix.target }}
+      - run: cargo nextest run --locked --release --target ${{ matrix.target }}
+
+  coverage:
+    needs: package
+    if: needs.package.outputs.library == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39
+        with:
+          tool: cargo-nextest,cargo-llvm-cov
+      - run: cargo llvm-cov nextest --locked --fail-under-functions 100 --fail-under-lines 100 --fail-under-regions 100

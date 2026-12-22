@@ -1,0 +1,17 @@
+[package]
+name = "tinopla"
+version = "0.0.0-rc.0"
+edition = "2024"
+authors = ["Federico Hoerth <memparanoid@gmail.com>"]
+license = "MIT OR Apache-2.0"
+description = "Fast, hardware-assisted constant-time regression checks for everyday testing (pre-release)"
+readme = "README.md"
+repository = "https://github.com/memparanoid/tinopla"
+categories = ["development-tools::testing"]
+include = ["src/**", "tests/**", "assets/*.svg", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+perf-event = { package = "perf-event2", version = "0.7.4" }
+
+[dev-dependencies]
+proptest = { version = "1.9", default-features = false, features = ["std"] }
